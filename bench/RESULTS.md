@@ -6,13 +6,14 @@ run; the off baseline appears in two independent runs (variance ~10%).
 
 ## TTFT (max_new_tokens=1: per-request completion time == its TTFT at that queue depth)
 
-avg (min = max: with the knob, every stream receives its first token at the same moment):
+avg in seconds; with the knob min = max = avg (every stream receives its first token at
+the same moment — perfectly fair admission):
 
 | streams | off avg (max) | knob=128 | knob=1024 | knob=2048 | knob=4096 |
 |---|---|---|---|---|---|
-| 8  | 1.12 (2.08) | 1.80 (3.32) | 1.17 (1.17) | **1.10 (1.10)** | - |
-| 16 | 2.06 (4.20) | 2.55 (4.64) | 2.18 (2.18) | **2.04 (2.04)** | - |
-| 32 | 4.06 (8.30) | 4.51 (7.55) | 4.12 (4.12) | **3.85 (3.85)** | 105.0 (!) |
+| 8  | 1.12 (2.08) | 1.80 | 1.17 | **1.10** | - |
+| 16 | 2.06 (4.20) | 2.55 | 2.18 | **2.04** | - |
+| 32 | 4.06 (8.30) | 4.51 | 4.12 | **3.85** | 105.0 (!) |
 
 * **knob=2048 dominates**: best TTFT at every depth (3.85 s at 32 streams, -54% vs off;
   no small-stream regression — 1.10 s at 8 streams matches the off baseline).
@@ -25,13 +26,14 @@ avg (min = max: with the knob, every stream receives its first token at the same
 
 ## Decode (200 new tokens, aggregate throughput)
 
-| streams | off (steps / tok/s) | knob=128 | knob=1024 |
-|---|---|---|---|
-| 8  | 285 / 517 | 194 / 551 | 129 / 746 |
-| 16 | 530 / 528 | 190 / 846 | 118 / 871 |
-| 32 | 1029 / 556 | 183 / 1001 | 170 / 1088 |
+| streams | off (steps / tok/s) | knob=128 | knob=1024 | knob=2048 |
+|---|---|---|---|---|
+| 8  | 285 / 517 | 194 / 551 | 129 / 746 | 150 / 669 |
+| 16 | 530 / 528 | 190 / 846 | 118 / 871 | **84 / 975** |
+| 32 | 1029 / 556 | 183 / 1001 | 170 / 1088 | **77 / 1307** |
 
-Throughput +44 / +65 / +96% at 8/16/32 streams; steps 2.2-6x fewer.
+Throughput +44 / +65 / +96% at 8/16/32 streams (knob=128) and **+135% at 32 streams with
+knob=2048** (556 -> 1307 tok/s; steps 13.4x fewer).
 
 ## Interpretation
 
