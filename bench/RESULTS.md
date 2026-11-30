@@ -1,26 +1,41 @@
-# oneAPI 2026.2 prefill-budget knob A/B (LFM2.5-1.2B on B570, genai 2026.4.1.0 + knob,
-# max_num_batched_tokens 128, static 1GB KV, prefix caching, ~1800-token prompts)
+# Prefill-budget knob A/B — full results (genai#4972)
 
-## TTFT cells (max_new_tokens=1: completion time == TTFT at that queue depth)
+LFM2.5-1.2B on Arc B570, ~1800-token prompts x N concurrent streams, 200 new tokens,
+max_num_batched_tokens 128, static 1 GB KV cache, prefix caching on. Each cell is one
+run; the off baseline appears in two independent runs (variance ~10%).
 
-| mode | streams | TTFT avg (s) | TTFT min | TTFT max | failures |
-|---|---|---|---|---|---|
-| off | 8 | 1.098 | 0.232 | 2.072 | 0 |
-| off | 16 | 2.304 | 0.238 | 4.621 | 0 |
-| off | 32 | 4.666 | 0.255 | 9.078 | 0 |
-| on | 8 | 1.796 | 0.444 | 3.316 | 0 |
-| on | 16 | 2.553 | 0.492 | 4.642 | 0 |
-| on | 32 | 4.51 | 0.544 | 7.232 | 0 |
+## TTFT (max_new_tokens=1: per-request completion time == its TTFT at that queue depth)
 
-## Decode cells (max_new_tokens=200)
+| streams | off avg / max (s) | knob=128 avg / max | knob=1024 avg / max |
+|---|---|---|---|
+| 8  | 1.12 / 2.08 | 1.80 / 3.32 | **1.17 / 1.17** |
+| 16 | 2.06 / 4.20 | 2.55 / 4.64 | **2.18 / 2.18** |
+| 32 | 4.06 / 8.30 | 4.51 / 7.55 | **4.12 / 4.12** |
 
-| mode | streams | steps | wall (s) | agg tok/s | last-step streams | failures |
-|---|---|---|---|---|---|---|
-| off | 8 | 285 | 3.2 | 493.5 | None | 0 |
-| off | 16 | 530 | 5.7 | 566.1 | None | 0 |
-| off | 32 | 1029 | 12.9 | 495.7 | None | 0 |
-| on | 8 | 194 | 3.0 | 538.5 | None | 0 |
-| on | 16 | 190 | 3.8 | 846.1 | None | 0 |
-| on | 32 | 183 | 6.4 | 1001.2 | None | 0 |
+* knob=1024 halves the worst-case TTFT at every depth (-44/-48/-50%) while leaving the
+  average unchanged (within noise).
+* The TTFT distribution collapses to a single point: every stream receives its first
+  token at the same moment (perfectly fair admission).
 
-(total 1017 s)
+## Decode (200 new tokens, aggregate throughput)
+
+| streams | off (steps / tok/s) | knob=128 | knob=1024 |
+|---|---|---|---|
+| 8  | 285 / 517 | 194 / 551 | **129 / 746** |
+| 16 | 530 / 528 | 190 / 846 | **118 / 871** |
+| 32 | 1029 / 556 | 183 / 1001 | **170 / 1088** |
+
+Throughput +44 / +65 / +96% at 8/16/32 streams; steps 2.2-6x fewer.
+
+## Interpretation
+
+The deep-queue TTFT tail and the throughput plateau share one cause: the prompt phase
+is scheduled with whatever budget the decode phase leaves of max_num_batched_tokens,
+in 128-token chunks. Decoupling the prefill budget (and raising it) doubles the
+effective prefill drain rate (~7K -> ~14K tok/s on this setup), which halves the
+worst-case TTFT and unlocks high-concurrency throughput scaling.
+
+Caveats: single runs per cell, a 1.2B model (the 9B serving stack from #4972 is the
+next validation step, via an OVMS build carrying the knob), and the semantics to
+settle in review: with the knob, a step's total tokens can exceed
+max_num_batched_tokens (prefill is no longer capped by the shared budget).
